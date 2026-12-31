@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>데모 통계</title>
+  <link rel="stylesheet" href="assets/demo.css?v=5deab42d">
+</head>
+<body>
+  <main class="wrap stats">
+    <h1>데모 통계</h1>
+    <p class="form-note">관리 키는 이 브라우저 탭에만 잠깐 기억합니다. 주소에 넣지 마세요.</p>
+    <form id="f" style="display:flex;gap:8px;margin:12px 0 20px">
+      <input id="key" type="password" placeholder="관리 키" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)">
+      <select id="days" style="padding:8px;border-radius:8px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
+        <option value="1">오늘</option><option value="7" selected>7일</option><option value="30">30일</option>
+      </select>
+      <button class="ghost">보기</button>
+    </form>
+    <div id="out"></div>
+  </main>
+  <script src="assets/config.js?v=5deab42d"></script>
+  <script>
+  (function () {
+    var C = window.DEMO_CONFIG || {};
+    var out = document.getElementById('out');
+    var keyEl = document.getElementById('key');
+    try { keyEl.value = sessionStorage.getItem('demo_admin') || ''; } catch (e) {}
+    function el(tag, text) { var e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
+    function table(head, rows) {
+      var t = el('table'), tr = el('tr');
+      head.forEach(function (h) { tr.appendChild(el('th', h)); });
+      t.appendChild(tr);
+      rows.forEach(function (r) { var x = el('tr'); r.forEach(function (c) { x.appendChild(c instanceof Node ? (function () { var td = el('td'); td.appendChild(c); return td; })() : el('td', c)); }); t.appendChild(x); });
+      return t;
+    }
+    function pct(a, b) { return b ? Math.round(a * 100 / b) + '%' : '-'; }
+    function show() {
+      var key = keyEl.value.trim();
+      if (!C.api) { out.textContent = '뒷단 주소가 아직 설정되지 않았습니다.'; return; }
+      try { sessionStorage.setItem('demo_admin', key); } catch (e) {}
+      out.textContent = '불러오는 중...';
+      fetch(C.api + '/stats?days=' + document.getElementById('days').value, { headers: { Authorization: 'Bearer ' + key } })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) {
+          out.innerHTML = '';
+          out.appendChild(el('h2', '링크별 깔때기 (방문 세션 수)'));
+          out.appendChild(el('p', '페이지 열기 → 플레이 누름 → 로딩 끝 → 첫 조작 → 1분 이상. 괄호는 앞 단계 대비 비율.')).className = 'form-note';
+          out.appendChild(table(['게임', '링크', '열기', '플레이', '로딩 끝', '첫 조작', '1분+', '평균 플레이(분)', '휴대폰'],
+            d.funnel.map(function (r) {
+              return [(C.games || {})[r.g] || r.g || '(대표 페이지)', r.s, r.views, r.clicks + ' (' + pct(r.clicks, r.views) + ')', r.loaded + ' (' + pct(r.loaded, r.clicks) + ')',
+                r.inputs + ' (' + pct(r.inputs, r.loaded) + ')', r.min1 + ' (' + pct(r.min1, r.inputs) + ')', r.avg_min == null ? '-' : r.avg_min.toFixed(1), pct(r.mobile, r.views)];
+            })));
+          out.appendChild(el('h2', '리뷰'));
+          out.appendChild(table(['게임', '날짜', '닉네임', '재미', '플레이', '링크', '내용', '상태'],
+            d.reviews.map(function (r) {
+              var b = el('button', r.hidden ? '보이기' : '숨기기');
+              b.className = 'ghost';
+              b.onclick = function () {
+                fetch(C.api + '/admin/hide', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, hidden: r.hidden ? 0 : 1 }) })
+                  .then(show);
+              };
+              return [(C.games || {})[r.g] || r.g, new Date(r.ts * 1000).toLocaleString('ko-KR'), r.name || '익명', r.rating || '-', Math.round((r.played || 0) / 60) + '분', r.s, r.body, b];
+            })));
+        })
+        .catch(function (e) { out.textContent = '불러오지 못했습니다 (' + e.message + '). 관리 키를 확인하세요.'; });
+    }
+    document.getElementById('f').addEventListener('submit', function (e) { e.preventDefault(); show(); });
+    if (keyEl.value) show();
+  })();
+  </script>
+</body>
+</html>
